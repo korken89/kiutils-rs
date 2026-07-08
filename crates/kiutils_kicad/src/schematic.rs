@@ -14,6 +14,7 @@ use crate::sexpr_utils::{
     atom_as_f64, atom_as_string, head_of, list_child_head_count, second_atom_bool, second_atom_f64,
     second_atom_i32, second_atom_string,
 };
+use crate::symbol::Symbol as LibSymbol;
 use crate::version_diag::collect_version_diagnostics;
 use crate::{Error, UnknownNode, WriteMode};
 
@@ -260,6 +261,7 @@ pub struct SchematicAst {
     pub has_lib_symbols: bool,
     pub embedded_fonts: Option<bool>,
     pub lib_symbol_count: usize,
+    pub lib_symbols: Vec<LibSymbol>,
     pub symbol_count: usize,
     pub symbols: Vec<SchematicSymbol>,
     pub sheet_count: usize,
@@ -1254,6 +1256,7 @@ fn parse_ast(cst: &CstDocument) -> SchematicAst {
     let mut has_lib_symbols = false;
     let mut embedded_fonts = None;
     let mut lib_symbol_count = 0usize;
+    let mut lib_symbols = Vec::new();
     let mut symbol_count = 0usize;
     let mut symbols = Vec::new();
     let mut sheet_count = 0usize;
@@ -1315,6 +1318,13 @@ fn parse_ast(cst: &CstDocument) -> SchematicAst {
                 Some("lib_symbols") => {
                     has_lib_symbols = true;
                     lib_symbol_count = list_child_head_count(item, "symbol");
+                    if let Node::List { items, .. } = item {
+                        for child in items.iter().skip(1) {
+                            if head_of(child) == Some("symbol") {
+                                lib_symbols.push(crate::symbol::parse_symbol(child));
+                            }
+                        }
+                    }
                 }
                 Some("symbol") => {
                     symbol_count += 1;
@@ -1447,6 +1457,7 @@ fn parse_ast(cst: &CstDocument) -> SchematicAst {
         has_lib_symbols,
         embedded_fonts,
         lib_symbol_count,
+        lib_symbols,
         symbol_count,
         symbols,
         sheet_count,
@@ -1527,6 +1538,34 @@ mod tests {
         assert_eq!(doc.ast().wire_count, 1);
         assert_eq!(doc.ast().sheet_instance_count, 1);
         assert_eq!(doc.ast().embedded_fonts, Some(false));
+        assert_eq!(doc.cst().to_lossless_string(), src);
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn parses_embedded_lib_symbols() {
+        let path = tmp_file("sch_lib_symbols");
+        let src = "(kicad_sch (version 20250114) (generator \"eeschema\") (lib_symbols (symbol \"Lib:U\" (pin_numbers hide) (symbol \"U_0_1\" (rectangle (start -5.08 7.62) (end 5.08 -7.62)) (polyline (pts (xy -2.54 0) (xy 2.54 0) (xy 0 2.54)))) (symbol \"U_1_1\" (pin passive line (at -7.62 5.08 0) (length 2.54) (name \"IN\") (number \"1\"))))) (symbol (lib_id \"Lib:U\")))\n";
+        fs::write(&path, src).expect("write fixture");
+
+        let doc = SchematicFile::read(&path).expect("read");
+        let lib_symbols = &doc.ast().lib_symbols;
+        assert_eq!(lib_symbols.len(), 1);
+        let sym = &lib_symbols[0];
+        assert_eq!(sym.name.as_deref(), Some("Lib:U"));
+        assert!(sym.pin_numbers_hide);
+        assert_eq!(sym.units.len(), 2);
+        let rect = &sym.units[0].graphics[0];
+        assert_eq!(rect.token, "rectangle");
+        assert_eq!(rect.start, Some([-5.08, 7.62]));
+        assert_eq!(rect.end, Some([5.08, -7.62]));
+        let poly = &sym.units[0].graphics[1];
+        assert_eq!(poly.token, "polyline");
+        assert_eq!(poly.pts, vec![[-2.54, 0.0], [2.54, 0.0], [0.0, 2.54]]);
+        let pin = &sym.units[1].pins[0];
+        assert_eq!(pin.at, Some([-7.62, 5.08]));
+        assert_eq!(pin.number.as_deref(), Some("1"));
         assert_eq!(doc.cst().to_lossless_string(), src);
 
         let _ = fs::remove_file(path);

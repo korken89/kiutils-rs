@@ -43,6 +43,7 @@ pub struct SymGraphic {
     pub start: Option<[f64; 2]>,
     pub end: Option<[f64; 2]>,
     pub center: Option<[f64; 2]>,
+    pub pts: Vec<[f64; 2]>,
     pub radius: Option<f64>,
     pub stroke_width: Option<f64>,
     pub stroke_type: Option<String>,
@@ -343,7 +344,7 @@ fn parse_ast(cst: &CstDocument) -> SymbolLibAst {
     }
 }
 
-fn parse_symbol(node: &Node) -> Symbol {
+pub(crate) fn parse_symbol(node: &Node) -> Symbol {
     let Node::List { items, .. } = node else {
         return Symbol {
             name: None,
@@ -555,6 +556,7 @@ fn parse_sym_graphic(node: &Node, token: &str) -> SymGraphic {
     let mut start = None;
     let mut end = None;
     let mut center = None;
+    let mut pts = Vec::new();
     let mut radius = None;
     let mut stroke_width = None;
     let mut stroke_type = None;
@@ -567,6 +569,19 @@ fn parse_sym_graphic(node: &Node, token: &str) -> SymGraphic {
                 Some("end") => end = parse_sym_xy(child),
                 Some("center") => center = parse_sym_xy(child),
                 Some("mid") => center = parse_sym_xy(child),
+                Some("pts") => {
+                    if let Node::List {
+                        items: pts_items, ..
+                    } = child
+                    {
+                        pts.extend(
+                            pts_items
+                                .iter()
+                                .filter(|item| head_of(item) == Some("xy"))
+                                .filter_map(parse_sym_xy),
+                        );
+                    }
+                }
                 Some("radius") => radius = second_atom_f64(child),
                 Some("stroke") => {
                     if let Node::List {
@@ -605,6 +620,7 @@ fn parse_sym_graphic(node: &Node, token: &str) -> SymGraphic {
         start,
         end,
         center,
+        pts,
         radius,
         stroke_width,
         stroke_type,
