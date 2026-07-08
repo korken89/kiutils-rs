@@ -207,6 +207,10 @@ pub struct SchematicSymbol {
     pub pin_count: usize,
     pub reference: Option<String>,
     pub value: Option<String>,
+    /// Per-instance data from the symbol's `instances` block, across all
+    /// projects. A symbol on a sheet that is instantiated more than once
+    /// carries one entry per instance path.
+    pub instances: Vec<SchematicSymbolInstance>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1072,6 +1076,7 @@ fn parse_symbol(node: &Node) -> SchematicSymbol {
     let mut reference = None;
     let mut value = None;
     let mut properties = Vec::new();
+    let mut instances = Vec::new();
 
     if let Node::List { items, .. } = node {
         pin_count = list_child_head_count(node, "pin");
@@ -1089,6 +1094,33 @@ fn parse_symbol(node: &Node) -> SchematicSymbol {
                 Some("in_bom") => in_bom = second_atom_bool(child),
                 Some("on_board") => on_board = second_atom_bool(child),
                 Some("dnp") => dnp = second_atom_bool(child).unwrap_or(true),
+                Some("instances") => {
+                    if let Node::List {
+                        items: instance_items,
+                        ..
+                    } = child
+                    {
+                        for project in instance_items.iter().skip(1) {
+                            if head_of(project) != Some("project") {
+                                continue;
+                            }
+                            let Node::List {
+                                items: project_items,
+                                ..
+                            } = project
+                            else {
+                                continue;
+                            };
+                            instances.extend(
+                                project_items
+                                    .iter()
+                                    .skip(2)
+                                    .filter(|path| head_of(path) == Some("path"))
+                                    .map(parse_symbol_instance),
+                            );
+                        }
+                    }
+                }
                 Some("fields_autoplaced") => fields_autoplaced = true,
                 _ => {
                     if matches!(
@@ -1120,6 +1152,7 @@ fn parse_symbol(node: &Node) -> SchematicSymbol {
         pin_count,
         reference,
         value,
+        instances,
     }
 }
 
@@ -1516,6 +1549,24 @@ mod tests {
             .expect("clock")
             .as_nanos();
         std::env::temp_dir().join(format!("{name}_{nanos}.kicad_sch"))
+    }
+
+    #[test]
+    fn parses_symbol_instances() {
+        let path = tmp_file("sch_symbol_instances");
+        let src = "(kicad_sch (version 20250114) (generator \"eeschema\") (symbol (lib_id \"Lib:R\") (at 0 0 0) (unit 1) (uuid \"s-1\") (instances (project \"demo\" (path \"/root-uuid/sheet-a\" (reference \"R101\") (unit 1)) (path \"/root-uuid/sheet-b\" (reference \"R201\") (unit 1))))))\n";
+        fs::write(&path, src).expect("write fixture");
+
+        let doc = SchematicFile::read(&path).expect("read");
+        let sym = &doc.ast().symbols[0];
+        assert_eq!(sym.instances.len(), 2);
+        assert_eq!(sym.instances[0].path.as_deref(), Some("/root-uuid/sheet-a"));
+        assert_eq!(sym.instances[0].reference.as_deref(), Some("R101"));
+        assert_eq!(sym.instances[1].reference.as_deref(), Some("R201"));
+        assert_eq!(sym.instances[1].unit, Some(1));
+        assert_eq!(doc.cst().to_lossless_string(), src);
+
+        let _ = fs::remove_file(path);
     }
 
     #[test]
