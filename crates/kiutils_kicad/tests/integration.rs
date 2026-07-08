@@ -786,3 +786,26 @@ fn modern_tokens_reject_incorrect_root() {
     );
     let _ = fs::remove_file(&path3);
 }
+
+#[test]
+fn pcb_pad_net_parses_v9_and_v10_forms() {
+    // v9 writes `(net <code> "<name>")`, v10 drops the code: `(net "<name>")`.
+    let src = concat!(
+        "(kicad_pcb (version \"20260201\") (generator \"pcbnew\")\n",
+        "  (footprint \"passive:C_0402\" (layer \"F.Cu\")\n",
+        "    (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net 1 \"GND\"))\n",
+        "    (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (net \"+3V3\"))))\n",
+    );
+    let path = tmp_file("pcb_pad_net_forms", "kicad_pcb");
+    fs::write(&path, src).expect("write fixture");
+
+    let doc = PcbFile::read(&path).expect("parse");
+    let fp = doc.ast().footprints.first().expect("footprint");
+    let net = |i: usize| fp.pads[i].net.clone().expect("pad net");
+    assert_eq!(net(0).code, Some(1));
+    assert_eq!(net(0).name.as_deref(), Some("GND"));
+    assert_eq!(net(1).code, None, "v10 form has no net code");
+    assert_eq!(net(1).name.as_deref(), Some("+3V3"));
+
+    let _ = fs::remove_file(path);
+}

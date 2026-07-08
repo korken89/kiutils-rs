@@ -1316,8 +1316,14 @@ fn parse_pad_net(node: &Node) -> PcbPadNet {
             name: None,
         };
     };
+    // KiCad v9 writes `(net <code> "<name>")`; v10 drops the net code and
+    // writes `(net "<name>")`.
     let code = items.get(1).and_then(atom_as_i32);
-    let name = items.get(2).and_then(atom_as_string);
+    let name = if code.is_some() {
+        items.get(2).and_then(atom_as_string)
+    } else {
+        items.get(1).and_then(atom_as_string)
+    };
     PcbPadNet { code, name }
 }
 fn parse_pad_drill(node: &Node) -> PcbPadDrill {
