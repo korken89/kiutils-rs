@@ -1317,8 +1317,15 @@ fn parse_pad_net(node: &Node) -> PcbPadNet {
         };
     };
     // KiCad v9 writes `(net <code> "<name>")`; v10 drops the net code and
-    // writes `(net "<name>")`.
-    let code = items.get(1).and_then(atom_as_i32);
+    // writes `(net "<name>")`. Net names are always quoted, so only a bare
+    // symbol can be a net code; a quoted numeric name like `(net "3")` is not.
+    let code = match items.get(1) {
+        Some(Node::Atom {
+            atom: Atom::Symbol(s),
+            ..
+        }) => s.parse().ok(),
+        _ => None,
+    };
     let name = if code.is_some() {
         items.get(2).and_then(atom_as_string)
     } else {

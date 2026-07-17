@@ -794,7 +794,8 @@ fn pcb_pad_net_parses_v9_and_v10_forms() {
         "(kicad_pcb (version \"20260201\") (generator \"pcbnew\")\n",
         "  (footprint \"passive:C_0402\" (layer \"F.Cu\")\n",
         "    (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net 1 \"GND\"))\n",
-        "    (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (net \"+3V3\"))))\n",
+        "    (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (net \"+3V3\"))\n",
+        "    (pad \"3\" smd rect (at 2 0) (size 1 1) (layers \"F.Cu\") (net \"3\"))))\n",
     );
     let path = tmp_file("pcb_pad_net_forms", "kicad_pcb");
     fs::write(&path, src).expect("write fixture");
@@ -806,6 +807,8 @@ fn pcb_pad_net_parses_v9_and_v10_forms() {
     assert_eq!(net(0).name.as_deref(), Some("GND"));
     assert_eq!(net(1).code, None, "v10 form has no net code");
     assert_eq!(net(1).name.as_deref(), Some("+3V3"));
+    assert_eq!(net(2).code, None, "quoted numeric name is not a net code");
+    assert_eq!(net(2).name.as_deref(), Some("3"));
 
     let _ = fs::remove_file(path);
 }
